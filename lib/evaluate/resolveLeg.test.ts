@@ -185,9 +185,9 @@ describe("resolveLeg -- PLAYER_PROP", () => {
     expect(resolveLeg(leg, propBox("10", true), "NFL")).toEqual({ result: undefined, reason: "unmappable" });
   });
 
-  it("returns unmappable for a league with no verified stat mapping (NBA/NHL, off-season, deliberately unmapped)", () => {
-    const leg = { ...baseLeg, market: Market.PLAYER_PROP, side: Side.OVER, lineAtPick: 20.5, playerName: "Someone", propType: "Points" };
-    expect(resolveLeg(leg, propBox("25", true), "NBA")).toEqual({ result: undefined, reason: "unmappable" });
+  it("returns unmappable for a league with no verified stat mapping (NHL)", () => {
+    const leg = { ...baseLeg, market: Market.PLAYER_PROP, side: Side.OVER, lineAtPick: 0.5, playerName: "Someone", propType: "Goals" };
+    expect(resolveLeg(leg, propBox("1", true), "NHL")).toEqual({ result: undefined, reason: "unmappable" });
   });
 
   it("stays pending (not unmappable, not a confident zero) when the player isn't found in the box score at all, even at final", () => {
@@ -249,5 +249,64 @@ describe("resolveLeg -- SPREAD and MONEYLINE (deliberately final-only, no early 
     expect(resolveLeg({ ...baseLeg, market: Market.MONEYLINE, side: Side.HOME, lineAtPick: null }, final(24, 20), "NFL")).toEqual({ result: LegResult.WIN });
     expect(resolveLeg({ ...baseLeg, market: Market.MONEYLINE, side: Side.AWAY, lineAtPick: null }, final(24, 20), "NFL")).toEqual({ result: LegResult.LOSS });
     expect(resolveLeg({ ...baseLeg, market: Market.MONEYLINE, side: Side.HOME, lineAtPick: null }, final(20, 20), "NFL")).toEqual({ result: LegResult.PUSH });
+  });
+});
+
+// Shapes taken from a real completed NBA box score (event 401910068): one unnamed stat group
+// ("players"), threes as "made-attempted", and DNP players listed with no stats at all.
+describe("resolveLeg -- NBA", () => {
+  const KEYS = ["points", "rebounds", "assists", "steals", "blocks", "turnovers", "threePointFieldGoalsMade-threePointFieldGoalsAttempted"];
+  const player = (vals: (string | undefined)[]) => new Map(KEYS.map((k, i) => [`players.${k}`, vals[i]] as [string, string]).filter(([, v]) => v !== undefined));
+  const finalBox = (stats: Map<string, string>, completed = true) =>
+    box({ status: { state: completed ? "post" : "in", completed, detail: "" }, playerStats: new Map([["pascal siakam", stats]]) });
+  // Siakam's real line: 38 pts, 2 reb, 4 ast, 1 stl, 0 blk, 1 TO, 3-6 from three.
+  const siakam = player(["38", "2", "4", "1", "0", "1", "3-6"]);
+  const prop = (propType: string, line: number, side: Side = Side.OVER) => ({
+    ...baseLeg,
+    market: Market.PLAYER_PROP,
+    side,
+    lineAtPick: line,
+    playerName: "Pascal Siakam",
+    propType,
+  });
+
+  it("grades single stats", () => {
+    expect(resolveLeg(prop("Points", 24.5), finalBox(siakam), "NBA")).toEqual({ result: LegResult.WIN });
+    expect(resolveLeg(prop("Rebounds", 5.5), finalBox(siakam), "NBA")).toEqual({ result: LegResult.LOSS });
+  });
+  it("reads threes made out of the made-attempted value", () => {
+    expect(resolveLeg(prop("Three-Pointers Made", 2.5), finalBox(siakam), "NBA")).toEqual({ result: LegResult.WIN });
+    expect(resolveLeg(prop("Three-Pointers Made", 3.5), finalBox(siakam), "NBA")).toEqual({ result: LegResult.LOSS });
+  });
+  it("sums combos: P+R+A 44, P+R 40, P+A 42, R+A 6, S+B 1", () => {
+    expect(resolveLeg(prop("Pts + Reb + Ast", 43.5), finalBox(siakam), "NBA")).toEqual({ result: LegResult.WIN });
+    expect(resolveLeg(prop("Pts + Reb", 40), finalBox(siakam), "NBA")).toEqual({ result: LegResult.PUSH });
+    expect(resolveLeg(prop("Pts + Ast", 42.5), finalBox(siakam), "NBA")).toEqual({ result: LegResult.LOSS });
+    expect(resolveLeg(prop("Reb + Ast", 6.5, Side.UNDER), finalBox(siakam), "NBA")).toEqual({ result: LegResult.WIN });
+    expect(resolveLeg(prop("Steals + Blocks", 1.5, Side.UNDER), finalBox(siakam), "NBA")).toEqual({ result: LegResult.WIN });
+  });
+  it("clinches an over mid-game once crossed", () => {
+    expect(resolveLeg(prop("Pts + Reb + Ast", 30.5), finalBox(siakam, false), "NBA")).toEqual({ result: LegResult.WIN });
+  });
+  it("never grades a player who didn't play (listed with no stats) -- books void those", () => {
+    const dnp = finalBox(new Map());
+    dnp.playerStats.set("pascal siakam", player([]));
+    expect(resolveLeg(prop("Points", 9.5, Side.UNDER), dnp, "NBA")).toEqual({ result: undefined, reason: "pending" });
+  });
+
+  const yesNo = (propType: string, side: Side = Side.YES) => ({ ...baseLeg, market: Market.PLAYER_PROP_YESNO, side, playerName: "Pascal Siakam", propType });
+  it("double-double needs two categories at 10+ (Siakam has only points)", () => {
+    expect(resolveLeg(yesNo("Double-Double"), finalBox(siakam), "NBA")).toEqual({ result: LegResult.LOSS });
+    expect(resolveLeg(yesNo("Double-Double", Side.NO), finalBox(siakam), "NBA")).toEqual({ result: LegResult.WIN });
+  });
+  it("double-double clinches YES mid-game; NO waits for the final", () => {
+    const dd = player(["22", "11", "3", "0", "0", "2", "0-2"]);
+    expect(resolveLeg(yesNo("Double-Double"), finalBox(dd, false), "NBA")).toEqual({ result: LegResult.WIN });
+    expect(resolveLeg(yesNo("Double-Double"), finalBox(siakam, false), "NBA")).toEqual({ result: undefined, reason: "pending" });
+  });
+  it("triple-double needs three categories at 10+", () => {
+    const td = player(["25", "12", "10", "1", "0", "4", "2-5"]);
+    expect(resolveLeg(yesNo("Triple-Double"), finalBox(td), "NBA")).toEqual({ result: LegResult.WIN });
+    expect(resolveLeg(yesNo("Triple-Double"), finalBox(player(["25", "12", "9", "1", "0", "4", "2-5"])), "NBA")).toEqual({ result: LegResult.LOSS });
   });
 });

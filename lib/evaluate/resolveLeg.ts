@@ -1,6 +1,6 @@
 import { LegResult, Market, Side, TeamSide } from "@/app/generated/prisma/enums";
 
-import { resolvePropStatMapping } from "./statLabels";
+import { resolveDoubleDigitRule, resolvePropStatMapping } from "./statLabels";
 import type { PropStatMapping } from "./statLabels";
 import type { BoxScore } from "./types";
 
@@ -12,7 +12,8 @@ const UNMAPPABLE: ResolveLegResult = { result: undefined, reason: "unmappable" }
 function extractStatValue(raw: string | undefined, extract?: "numerator" | "denominator"): number | null {
   if (raw === undefined || raw === "") return null;
   if (extract) {
-    const part = raw.split("/")[extract === "numerator" ? 0 : 1];
+    // "made/attempted" (NFL) or "made-attempted" (NBA, e.g. "3-6").
+    const part = raw.split(/[/-]/)[extract === "numerator" ? 0 : 1];
     if (part === undefined) return null;
     const n = Number(part);
     return Number.isNaN(n) ? null : n;
@@ -61,6 +62,9 @@ function resolvePlayerStat(
   // this always stays PENDING rather than risk confidently grading off a bad match --
   // manual resolve is the fallback, same principle as everywhere else in this feature.
   if (!playerStats) return "no-data";
+  // Listed but with no stats at all = didn't play (ESPN's "DNP - Coach's Decision" rows).
+  // Books void those bets, so this must never grade as a real zero.
+  if (mapping.every((ref) => playerStats.get(`${ref.group}.${ref.key}`) === undefined)) return "no-data";
 
   return { current: sumMapping(mapping, playerStats), mapping };
 }
@@ -123,6 +127,17 @@ export function resolveLeg(
     }
 
     case Market.PLAYER_PROP_YESNO: {
+      // Double-/triple-double: counts only ever go up, so YES can clinch mid-game once enough
+      // categories reach 10; NO can only be called at the final.
+      const rule = leg.propType ? resolveDoubleDigitRule(league, leg.propType) : undefined;
+      if (rule) {
+        const stats = leg.playerName ? box.playerStats.get(leg.playerName.trim().toLowerCase()) : undefined;
+        if (!stats || rule.categories.every((ref) => stats.get(`${ref.group}.${ref.key}`) === undefined)) return PENDING;
+        const reached = rule.categories.filter((ref) => (extractStatValue(stats.get(`${ref.group}.${ref.key}`), ref.extract) ?? 0) >= 10).length;
+        if (reached >= rule.need) return { result: leg.side === Side.YES ? LegResult.WIN : LegResult.LOSS };
+        if (!box.status.completed) return PENDING;
+        return { result: leg.side === Side.YES ? LegResult.LOSS : LegResult.WIN };
+      }
       const resolved = resolvePlayerStat(league, leg.playerName, leg.propType, box);
       if (resolved === "unmappable") return UNMAPPABLE;
       if (resolved === "no-data") return PENDING;

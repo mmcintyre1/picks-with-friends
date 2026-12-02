@@ -14,10 +14,9 @@
 export type StatRef = { group: string; key: string; extract?: "numerator" | "denominator" };
 export type PropStatMapping = StatRef[];
 
-// NFL and MLB are the only two leagues verified against real box scores this pass (see the
-// event ids above). NBA and NHL are off-season right now -- deliberately left unmapped
-// rather than guessing at ESPN's key names for them; add once a live/recent game can
-// confirm the real `keys` arrays, same discipline used to build these two.
+// NFL and MLB were verified against real box scores first (event ids above); NBA was added
+// 2026-12-02 against a real completed game (event 401910068). NHL is still unmapped --
+// add once a real box score confirms its `keys`, never guessed.
 const NFL: Record<string, PropStatMapping> = {
   "Passing Yards": [{ group: "passing", key: "passingYards" }],
   "Passing TDs": [{ group: "passing", key: "passingTouchdowns" }],
@@ -92,7 +91,44 @@ const MLB: Record<string, PropStatMapping> = {
   "Walks Allowed": [{ group: "pitching", key: "walks" }],
 };
 
-const MAPPINGS: Record<string, Record<string, PropStatMapping>> = { NFL, MLB };
+// NBA's single unnamed stat group (see lib/evaluate/espnProvider.ts). Threes come as
+// "made-attempted" ("3-6") under a hyphen-joined key, read via extract: "numerator".
+const nba = (key: string, extract?: "numerator"): StatRef => ({ group: "players", key, extract });
+const PTS = nba("points");
+const REB = nba("rebounds");
+const AST = nba("assists");
+const STL = nba("steals");
+const BLK = nba("blocks");
+const NBA: Record<string, PropStatMapping> = {
+  Points: [PTS],
+  Rebounds: [REB],
+  Assists: [AST],
+  Steals: [STL],
+  Blocks: [BLK],
+  Turnovers: [nba("turnovers")],
+  "Three-Pointers Made": [nba("threePointFieldGoalsMade-threePointFieldGoalsAttempted", "numerator")],
+  "Pts + Reb + Ast": [PTS, REB, AST],
+  "Pts + Reb": [PTS, REB],
+  "Pts + Ast": [PTS, AST],
+  "Reb + Ast": [REB, AST],
+  "Steals + Blocks": [STL, BLK],
+};
+
+const MAPPINGS: Record<string, Record<string, PropStatMapping>> = { NFL, MLB, NBA };
+
+// Yes/no props that mean "at least `need` of these categories reached 10" -- a different rule
+// from the OR'd "did it happen at all" yes/no props above, so they're kept separately.
+export type DoubleDigitRule = { need: number; categories: StatRef[] };
+const DOUBLE_DIGIT: Record<string, Record<string, DoubleDigitRule>> = {
+  NBA: {
+    "Double-Double": { need: 2, categories: [PTS, REB, AST, STL, BLK] },
+    "Triple-Double": { need: 3, categories: [PTS, REB, AST, STL, BLK] },
+  },
+};
+
+export function resolveDoubleDigitRule(league: string, propType: string): DoubleDigitRule | undefined {
+  return DOUBLE_DIGIT[league]?.[propType];
+}
 
 export function resolvePropStatMapping(league: string, propType: string): PropStatMapping | undefined {
   return MAPPINGS[league]?.[propType];

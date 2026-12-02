@@ -41,7 +41,9 @@ function flattenPlayerStats(players: RawPlayerTeam[] | undefined): Map<string, M
   const result = new Map<string, Map<string, string>>();
   for (const team of players ?? []) {
     for (const group of team.statistics) {
-      const groupName = group.name ?? group.type ?? "unknown";
+      // NBA box scores have a single stat group with no name/type (confirmed 2026-12-02,
+      // event 401910068) -- it's filed under "players", which lib/evaluate/statLabels.ts maps.
+      const groupName = group.name ?? group.type ?? "players";
       for (const entry of group.athletes) {
         const nameKey = entry.athlete.displayName.toLowerCase();
         const statMap = result.get(nameKey) ?? new Map<string, string>();
