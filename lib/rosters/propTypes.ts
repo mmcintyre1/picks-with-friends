@@ -47,10 +47,14 @@ const NFL_PROP_TYPES: Record<string, string[]> = {
 };
 
 // NBA's roster endpoint only exposes coarse Guard/Forward/Center splits (no PG/SG/SF/PF).
+// Every player gets DraftKings' full standard NBA set (a center can still have a Pts + Reb +
+// Ast or threes line); only the ORDER is position-tuned, so the likeliest stats come first.
+// Combo labels use DraftKings' own short style.
+const NBA_COMBOS = ["Pts + Reb + Ast", "Pts + Reb", "Pts + Ast", "Reb + Ast"];
 const NBA_PROP_TYPES: Record<string, string[]> = {
-  G: ["Points", "Assists", "Three-Pointers Made", "Steals", "Points + Assists", "Pts + Reb + Ast"],
-  F: ["Points", "Rebounds", "Three-Pointers Made", "Blocks", "Pts + Reb + Ast"],
-  C: ["Points", "Rebounds", "Blocks", "Double-Double", "Points + Rebounds"],
+  G: ["Points", "Assists", "Three-Pointers Made", "Rebounds", ...NBA_COMBOS, "Steals", "Blocks", "Steals + Blocks", "Turnovers", "Double-Double", "Triple-Double"],
+  F: ["Points", "Rebounds", "Three-Pointers Made", "Assists", ...NBA_COMBOS, "Blocks", "Steals", "Steals + Blocks", "Turnovers", "Double-Double", "Triple-Double"],
+  C: ["Points", "Rebounds", "Blocks", "Assists", ...NBA_COMBOS, "Three-Pointers Made", "Steals", "Steals + Blocks", "Turnovers", "Double-Double", "Triple-Double"],
 };
 
 // SP/RP are the leaf pitcher positions ESPN returns; "P" covers the rare case a roster
@@ -113,7 +117,7 @@ export function propTypesForPosition(league: string, position: string | undefine
 // making the picker remember to flip it manually -- a real "too many taps" gap, since
 // missing that flip left an Over/Under selector and a line field showing for a bet that
 // has neither.
-const YES_NO_PROP_TYPES = new Set(["Anytime TD", "Double-Double"]);
+const YES_NO_PROP_TYPES = new Set(["Anytime TD", "Double-Double", "Triple-Double"]);
 
 export function isYesNoPropType(propType: string): boolean {
   return YES_NO_PROP_TYPES.has(propType);

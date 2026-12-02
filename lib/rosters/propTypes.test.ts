@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { GENERIC_PROP_TYPES, propTypesForPosition } from "./propTypes";
+import { GENERIC_PROP_TYPES, isYesNoPropType, propTypesForPosition } from "./propTypes";
 
 describe("propTypesForPosition", () => {
   it("returns the generic list when no position is known yet", () => {
@@ -13,10 +13,21 @@ describe("propTypesForPosition", () => {
     expect(propTypesForPosition("NFL", "WR")).not.toContain("Passing Yards");
   });
 
-  it("gates NBA props by the coarse G/F/C position", () => {
-    expect(propTypesForPosition("NBA", "G")).toContain("Assists");
-    expect(propTypesForPosition("NBA", "C")).toContain("Blocks");
-    expect(propTypesForPosition("NBA", "C")).not.toContain("Three-Pointers Made");
+  it("gives every NBA position the full prop set, ordered for the position", () => {
+    for (const pos of ["G", "F", "C"]) {
+      const list = propTypesForPosition("NBA", pos);
+      for (const p of ["Pts + Reb + Ast", "Pts + Reb", "Pts + Ast", "Reb + Ast", "Steals + Blocks", "Turnovers", "Triple-Double"]) {
+        expect(list).toContain(p);
+      }
+    }
+    expect(propTypesForPosition("NBA", "G").slice(0, 2)).toEqual(["Points", "Assists"]);
+    expect(propTypesForPosition("NBA", "C").slice(0, 3)).toEqual(["Points", "Rebounds", "Blocks"]);
+  });
+
+  it("treats Double-Double and Triple-Double as yes/no props", () => {
+    expect(isYesNoPropType("Double-Double")).toBe(true);
+    expect(isYesNoPropType("Triple-Double")).toBe(true);
+    expect(isYesNoPropType("Pts + Reb + Ast")).toBe(false);
   });
 
   it("gates MLB props by pitcher vs. batter position", () => {
